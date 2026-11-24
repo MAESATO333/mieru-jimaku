@@ -74,6 +74,12 @@ mark{background:var(--keyBg);color:var(--key);font-weight:800;border-radius:6px;
 .sheet{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:3px solid var(--accent);padding:16px 16px calc(16px + env(safe-area-inset-bottom));z-index:40;border-radius:20px 20px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.25)}
 .sheet .wrapin{max-width:760px;margin:0 auto}
 #incoming{position:fixed;left:16px;right:16px;top:16px;z-index:45;background:var(--keyBg);color:var(--fg);border:3px solid var(--key);border-radius:18px;padding:18px;font-size:30px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.health{padding:12px 18px}
+.health .hrow{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;margin:4px 0}
+.health .hrow .dot{flex:none}
+.health.bad{border-color:var(--warn)}
+#banner.flash{animation:flash .5s ease-in-out 6 alternate}
+@keyframes flash{from{filter:none}to{filter:invert(1)}}
 #incoming .who{font-size:18px;font-weight:500;color:var(--sub)}
 </style>
 </head>
@@ -100,6 +106,11 @@ mark{background:var(--keyBg);color:var(--key);font-weight:800;border-radius:6px;
 
     <button class="big" id="micBtn">▶ 字幕スタート<small>押したら、ふつうに話すだけ</small></button>
 
+    <div class="card health" id="health">
+      <div class="hrow"><span class="dot" id="hNetDot"></span><span id="hNet">ネット：たしかめています…</span></div>
+      <div class="hrow"><span class="dot" id="hMicDot"></span><span id="hMic">マイク：止まっています</span></div>
+    </div>
+
     <div class="card">
       <h2>いま字幕に出ている言葉</h2>
       <div id="spPreview" style="font-size:24px;font-weight:700;min-height:2.6em">（ここに表示されます）</div>
@@ -113,7 +124,7 @@ mark{background:var(--keyBg);color:var(--key);font-weight:800;border-radius:6px;
     </div>
 
     <div class="card">
-      <h2>合図を送る（受講生のスマホが震えます）</h2>
+      <h2>合図を送る（受講生のスマホが震えて光ります）</h2>
       <div class="row" style="margin-bottom:10px">
         <button class="btn" data-sig="☕ 休憩です">☕ 休憩</button>
         <button class="btn" data-sig="✍️ ワーク開始です">✍️ ワーク開始</button>
@@ -247,29 +258,54 @@ function peerOptions(){
 
 /* ---------- 共通：音声認識 ---------- */
 var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// 止まりにくい音声認識：
+// ・区切りで終わったら、すぐ（待たずに）次を始める
+// ・始められなかったときや、だまって止まったときは「見張り役」が数秒ごとにやり直す
+// ・マイクが見つからない等は onState("nomic") で知らせる（あきらめずに続けて再試行）
 function Recognizer(onInterim, onFinal, onState){
-  this.on = false; var self=this, rec=null, restartTimer=null;
+  this.on = false; this.lastHeard = 0;
+  var self=this, rec=null, running=false, lastStart=0, fails=0, watch=null;
   function make(){
-    rec = new SR(); rec.lang="ja-JP"; rec.continuous=true; rec.interimResults=true;
-    rec.onresult = function(ev){
-      var interim="";
+    var r = new SR(); r.lang="ja-JP"; r.continuous=true; r.interimResults=true;
+    r.onstart = function(){ if(r!==rec) return; running=true; lastStart=Date.now(); };
+    r.onaudiostart = function(){ if(r!==rec) return; fails=0; onState("on"); };
+    r.onresult = function(ev){
+      if(r!==rec) return;
+      var interim=""; self.lastHeard = Date.now(); fails=0;
       for(var i=ev.resultIndex;i<ev.results.length;i++){
-        var r=ev.results[i];
-        if(r.isFinal){ var t=r[0].transcript.trim(); if(t) onFinal(t); } else interim += r[0].transcript;
+        var x=ev.results[i];
+        if(x.isFinal){ var t=x[0].transcript.trim(); if(t) onFinal(t); } else interim += x[0].transcript;
       }
       onInterim(interim);
     };
-    rec.onerror = function(e){
-      if(e.error==="not-allowed"||e.error==="service-not-allowed"){ self.on=false; onState("denied"); }
+    r.onerror = function(e){
+      if(r!==rec) return;
+      if(e.error==="not-allowed"||e.error==="service-not-allowed"){ self.on=false; stopWatch(); onState("denied"); }
+      else if(e.error==="audio-capture"){ fails++; onState("nomic"); }
+      else if(e.error==="network"){ fails++; onState("nonet"); }
     };
-    rec.onend = function(){
-      onInterim("");
-      if(self.on){ clearTimeout(restartTimer); restartTimer=setTimeout(function(){ try{ make(); rec.start(); }catch(e){} },250); }
-      else onState("off");
+    r.onend = function(){
+      if(r!==rec) return;
+      running=false; onInterim("");
+      if(self.on) kick(); else onState("off");
     };
+    rec = r; return r;
   }
-  this.start = function(){ if(!SR){ onState("unsupported"); return; } self.on=true; make(); try{ rec.start(); onState("on"); }catch(e){ onState("off"); } };
-  this.stop = function(){ self.on=false; clearTimeout(restartTimer); try{ rec&&rec.stop(); }catch(e){} onState("off"); };
+  function kick(){
+    if(!self.on || running) return;
+    // 失敗が続くときは少し間をあける（最大5秒）
+    var wait = fails>0 ? Math.min(5000, 500*fails) : 0;
+    if(Date.now()-lastStart < wait) return; // 見張り役があとでやり直す
+    try{ make().start(); lastStart=Date.now(); }catch(e){ fails++; }
+  }
+  function stopWatch(){ clearInterval(watch); watch=null; }
+  this.start = function(){
+    if(!SR){ onState("unsupported"); return; }
+    self.on=true; fails=0; running=false; lastStart=0; kick();
+    onState("on");
+    stopWatch(); watch = setInterval(kick, 2000);
+  };
+  this.stop = function(){ self.on=false; stopWatch(); var r=rec; rec=null; running=false; try{ r&&r.stop(); }catch(e){} onInterim(""); onState("off"); };
 }
 window.__mjTest = {}; // 動作確認用
 
@@ -317,24 +353,53 @@ function startSpeaker(){
 
   function onFinal(t){ addLine("cap", applyFixes(t)); }
   function onInterim(t){ interim = applyFixes(t); broadcast({type:"interim", t:interim}); preview(); }
-  var micOn=false;
+  var micOn=false, micProblem="", netOk=false;
   function onState(s){
     var b=$("micBtn");
-    if(s==="on"){ micOn=true; setStatus("字幕を出しています","on"); b.className="big stop"; b.innerHTML="■ 字幕ストップ<small>休憩中や終わったら押す</small>"; }
+    if(s==="on"||s==="nomic"||s==="nonet"){
+      micProblem = s==="on" ? "" : s;
+      if(!micOn){ micOn=true; b.className="big stop"; b.innerHTML="■ 字幕ストップ<small>休憩中や終わったら押す</small>"; broadcast({type:"ping", on:true}); }
+      setStatus(micProblem ? "字幕が止まっています（自動でやり直しています）" : "字幕を出しています", micProblem?"bad":"on");
+    }
     else{
-      micOn=false; b.className="big"; b.innerHTML="▶ 字幕スタート<small>押したら、ふつうに話すだけ</small>";
+      micOn=false; micProblem=""; b.className="big"; b.innerHTML="▶ 字幕スタート<small>押したら、ふつうに話すだけ</small>";
       if(s==="denied") setStatus("マイクが許可されていません","bad");
       else if(s==="unsupported") setStatus("このブラウザでは使えません（Chromeで開いてください）","bad");
       else setStatus("止まっています","");
+      broadcast({type:"ping", on:false});
     }
+    health();
+  }
+  // 講師画面の「ネット」「マイク」の2行を、ひと目でわかるように更新する
+  function health(){
+    var bad=false;
+    $("hNetDot").className="dot "+(netOk?"on":"bad");
+    $("hNet").textContent = netOk ? "ネット：つながっています" : "ネット：つながっていません（自動でつなぎ直します）";
+    if(!netOk) bad=true;
+    var md=$("hMicDot"), mt=$("hMic");
+    if(!micOn){ md.className="dot"; mt.textContent="マイク：止まっています"; }
+    else if(micProblem==="nomic"){ md.className="dot bad"; mt.textContent="マイク：見つかりません。マイクのつなぎ方を確かめてください"; bad=true; }
+    else if(micProblem==="nonet"){ md.className="dot bad"; mt.textContent="マイク：文字にできません（ネットを確かめてください）"; bad=true; }
+    else {
+      var ago = recog.lastHeard ? Math.round((Date.now()-recog.lastHeard)/1000) : -1;
+      if(ago<0){ md.className="dot on"; mt.textContent="マイク：聞いています。話してみてください"; }
+      else if(ago<60){ md.className="dot on"; mt.textContent="マイク：聞いています（"+(ago<5?"いま":ago+"秒前")+"に文字になりました）"; }
+      else { md.className="dot bad"; mt.textContent="マイク："+Math.floor(ago/60)+"分間、文字になっていません。話していたらマイクを確かめてください"; bad=true; }
+    }
+    $("health").classList.toggle("bad", bad);
   }
   var recog = new Recognizer(onInterim,onFinal,onState);
   $("micBtn").onclick = function(){ micOn ? recog.stop() : recog.start(); };
-  __mjTest.say = function(t){ onFinal(t); };
+  __mjTest.say = function(t){ recog.lastHeard=Date.now(); onFinal(t); };
   __mjTest.interim = function(t){ onInterim(t); };
+  __mjTest.state = function(s){ onState(s); };
+  __mjTest.heardAgo = function(sec){ recog.lastHeard = Date.now()-sec*1000; health(); };
+  // 5秒ごとに：受講生へ「生きています」の合図、画面の表示を更新
+  setInterval(function(){ broadcast({type:"ping", on:micOn}); health(); }, 5000);
 
   document.querySelectorAll("[data-sig]").forEach(function(b){
-    b.onclick = function(){ var s=b.getAttribute("data-sig"); addLine("sig", s); broadcast({type:"signal", t:s}); b.textContent="✓ 送りました"; setTimeout(function(){ b.textContent=s; },1500); };
+    var label=b.textContent;
+    b.onclick = function(){ var s=b.getAttribute("data-sig"); addLine("sig", s); broadcast({type:"signal", t:s}); b.textContent="✓ 送りました"; setTimeout(function(){ b.textContent=label; },1500); };
   });
 
   function showMsg(text, who){
@@ -352,11 +417,11 @@ function startSpeaker(){
   function connectPeer(){
     setStatus(micOn?"字幕を出しています":"準備しています…", micOn?"on":"");
     peer = new Peer(PREFIX+roomId, peerOptions());
-    peer.on("open", function(){ if(!micOn) setStatus("準備OK。スタートを押してください",""); });
+    peer.on("open", function(){ netOk=true; health(); if(!micOn) setStatus("準備OK。スタートを押してください",""); });
     peer.on("connection", function(c){
       c.on("open", function(){
         conns.push(c); updateCount();
-        c.send({type:"hello", lines:lines.slice(-200), settings:{kw:$("keywords").value, fx:$("fixes").value}});
+        c.send({type:"hello", lines:lines.slice(-200), settings:{kw:$("keywords").value, fx:$("fixes").value}, on:micOn});
       });
       c.on("data", function(d){
         if(d && d.type==="msg" && typeof d.t==="string"){
@@ -366,8 +431,9 @@ function startSpeaker(){
       });
       c.on("close", updateCount); c.on("error", updateCount);
     });
-    peer.on("disconnected", function(){ setTimeout(function(){ try{ peer.reconnect(); }catch(e){} },1500); });
+    peer.on("disconnected", function(){ netOk=false; health(); setTimeout(function(){ try{ peer.reconnect(); }catch(e){} },1500); });
     peer.on("error", function(e){
+      netOk = !!(peer && peer.open && !peer.disconnected); health();
       if(e.type==="unavailable-id"){ setStatus("この画面がもう1つ開いています。古い方を閉じてください","bad"); return; }
       if(e.type==="network"||e.type==="server-error"||e.type==="socket-error"||e.type==="socket-closed"){
         setStatus("ネットにつながっていません。自動で再接続します…","bad");
@@ -445,6 +511,8 @@ function startViewer(roomId){
   function showBanner(t){
     var b=$("banner"); b.innerHTML=""; b.appendChild(document.createTextNode(t));
     var s=document.createElement("small"); s.textContent="（画面にふれると閉じます）"; b.appendChild(s);
+    // iPhoneは振動しないので、画面を数回点滅させて気づけるようにする
+    b.classList.remove("flash"); void b.offsetWidth; b.classList.add("flash");
     b.classList.remove("hidden"); vibrate([300,150,300,150,300]);
     b.onclick=function(){ b.classList.add("hidden"); };
     clearTimeout(showBanner.t); showBanner.t=setTimeout(function(){ b.classList.add("hidden"); },10000);
@@ -483,10 +551,11 @@ function startViewer(roomId){
   function openConn(){
     try{ if(conn) conn.close(); }catch(e){}
     conn = peer.connect(PREFIX+roomId, {reliable:true});
-    conn.on("open", function(){ retry=0; setStatus("つながりました","on"); vibrate(80); });
+    conn.on("open", function(){ retry=0; lastData=Date.now(); setStatus("つながりました","on"); vibrate(80); });
     conn.on("data", function(d){
       lastData = Date.now();
       if(!d || typeof d!=="object") return;
+      if(typeof d.on==="boolean" && (d.type==="hello"||d.type==="ping")) liveStatus(d.on);
       if(d.type==="hello"){ if(Array.isArray(d.lines)) lines = d.lines.filter(okLine); if(d.settings) settings=parseSettings(String(d.settings.kw||""),String(d.settings.fx||"")); interim=""; render(); }
       else if(d.type==="line" && okLine(d.line)){ lines.push(d.line); interim=""; render(); }
       else if(d.type==="interim" && typeof d.t==="string"){ interim=d.t; render(); }
@@ -494,9 +563,26 @@ function startViewer(roomId){
       else if(d.type==="settings" && d.settings){ settings=parseSettings(String(d.settings.kw||""),String(d.settings.fx||"")); render(); }
       else if(d.type==="clear"){ lines=[]; interim=""; render(); }
     });
-    conn.on("close", function(){ setStatus("切れました。つなぎ直しています…","bad"); scheduleRetry(); });
-    conn.on("error", function(){ scheduleRetry(); });
+    var me = conn;
+    conn.on("close", function(){ if(me!==conn) return; speakerOn=null; setStatus("切れました。つなぎ直しています…","bad"); scheduleRetry(); });
+    conn.on("error", function(){ if(me!==conn) return; scheduleRetry(); });
   }
+  // 講師の字幕が動いているかどうかを、上の表示に出す
+  var speakerOn = null;
+  function liveStatus(on){
+    if(on===speakerOn && $("vDot").className.indexOf("bad")<0) return;
+    speakerOn = on;
+    if(on) setStatus("つながっています・字幕が出ます","on");
+    else setStatus("つながっています（講師の字幕はいま止まっています）","");
+  }
+  // 15秒なにも届かなければ、だまって切れたとみなしてつなぎ直す
+  if(!solo) setInterval(function(){
+    if(conn && conn.open && Date.now()-lastData > 15000){
+      speakerOn=null; setStatus("通信が止まっています。つなぎ直しています…","bad");
+      lastData = Date.now(); openConnSafe();
+    }
+  }, 5000);
+  function openConnSafe(){ if(peer && peer.open && !peer.disconnected) openConn(); else connect(); }
   function okLine(l){ return l && typeof l.t==="string" && (l.k==="cap"||l.k==="sig"||l.k==="msg"); }
   var retryTimer=null;
   function scheduleRetry(){
