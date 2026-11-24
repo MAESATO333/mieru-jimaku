@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111111">
+<title>みえる字幕</title>
+<style>
+:root{
+  --bg:#ffffff; --fg:#111111; --sub:#5c5c5c; --line:#e3e3e3; --card:#f5f5f2;
+  --accent:#0b57d0; --accentFg:#ffffff; --key:#b3261e; --keyBg:#fff1b8;
+  --ok:#137333; --warn:#b3261e; --interim:#8a8a8a; --cap-size:44px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#000000; --fg:#ffffff; --sub:#b8b8b8; --line:#333333; --card:#161616;
+    --accent:#8ab4f8; --accentFg:#000000; --key:#ffd54f; --keyBg:#3d3200;
+    --ok:#81c995; --warn:#f28b82; --interim:#9a9a9a;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#000000; --fg:#ffffff; --sub:#b8b8b8; --line:#333333; --card:#161616;
+  --accent:#8ab4f8; --accentFg:#000000; --key:#ffd54f; --keyBg:#3d3200;
+  --ok:#81c995; --warn:#f28b82; --interim:#9a9a9a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;font-size:20px;line-height:1.6;-webkit-text-size-adjust:100%}
+button,input,textarea{font:inherit;color:inherit}
+.hidden{display:none!important}
+.screen{min-height:100%;display:flex;flex-direction:column}
+.wrap{width:100%;max-width:760px;margin:0 auto;padding:24px 16px}
+h1{font-size:34px;line-height:1.3;margin:8px 0 6px}
+.lead{color:var(--sub);margin:0 0 24px}
+.big{display:block;width:100%;border:0;border-radius:20px;padding:26px 20px;font-size:28px;font-weight:700;cursor:pointer;text-align:center;margin:0 0 16px;background:var(--accent);color:var(--accentFg)}
+.big small{display:block;font-size:18px;font-weight:400;opacity:.85;margin-top:4px}
+.big.sec{background:var(--card);color:var(--fg);border:2px solid var(--line)}
+.big.stop{background:var(--warn);color:#fff}
+.btn{border:2px solid var(--line);background:var(--card);border-radius:14px;padding:12px 16px;font-size:20px;font-weight:700;cursor:pointer;min-height:56px}
+.btn.primary{background:var(--accent);color:var(--accentFg);border-color:var(--accent)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>.btn{flex:1 1 0}
+.card{background:var(--card);border:2px solid var(--line);border-radius:18px;padding:18px;margin:0 0 16px}
+.card h2{font-size:22px;margin:0 0 10px}
+.step{display:flex;gap:12px;align-items:flex-start;margin:0 0 10px}
+.num{flex:none;width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--accentFg);display:flex;align-items:center;justify-content:center;font-weight:700}
+.status{display:inline-flex;align-items:center;gap:8px;font-weight:700}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--sub)}
+.dot.on{background:var(--ok);animation:pulse 1.2s infinite}
+.dot.bad{background:var(--warn)}
+@keyframes pulse{50%{opacity:.35}}
+#qr{background:#fff;padding:14px;border-radius:14px;display:inline-block;line-height:0}
+#qr img,#qr svg{width:220px;height:220px}
+.url{word-break:break-all;font-size:16px;color:var(--sub)}
+textarea{width:100%;border:2px solid var(--line);border-radius:12px;padding:12px;background:var(--bg);min-height:96px}
+input[type=text]{width:100%;border:2px solid var(--line);border-radius:12px;padding:14px;background:var(--bg);font-size:22px}
+.mini{font-size:16px;color:var(--sub)}
+mark{background:var(--keyBg);color:var(--key);font-weight:800;border-radius:6px;padding:0 .1em}
+
+/* caption view */
+#capScreen{height:100%;}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;border-bottom:2px solid var(--line)}
+.topbar .status{font-size:18px}
+#caps{flex:1;overflow-y:auto;padding:16px 16px 40px;font-size:var(--cap-size);line-height:1.5;font-weight:700;word-break:break-word}
+#caps p{margin:0 0 .5em}
+#caps p.old{color:var(--sub);font-weight:500}
+#caps .interim{color:var(--interim)}
+#caps .note{font-size:.6em;color:var(--sub);font-weight:500}
+#caps .msg{font-size:.65em;background:var(--card);border-left:8px solid var(--accent);padding:.3em .5em;border-radius:8px}
+.bottombar{display:flex;gap:10px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:2px solid var(--line);background:var(--bg)}
+.bottombar .btn{flex:1 1 0;font-size:18px;white-space:nowrap;padding:12px 6px}
+#banner{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--accent);color:var(--accentFg);font-size:56px;font-weight:800;text-align:center;padding:24px;z-index:50;line-height:1.3}
+#banner small{display:block;font-size:22px;font-weight:500;margin-top:20px}
+.sheet{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:3px solid var(--accent);padding:16px 16px calc(16px + env(safe-area-inset-bottom));z-index:40;border-radius:20px 20px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.25)}
+.sheet .wrapin{max-width:760px;margin:0 auto}
+#incoming{position:fixed;left:16px;right:16px;top:16px;z-index:45;background:var(--keyBg);color:var(--fg);border:3px solid var(--key);border-radius:18px;padding:18px;font-size:30px;font-weight:800;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#incoming .who{font-size:18px;font-weight:500;color:var(--sub)}
+</style>
+</head>
+<body>
+
+<!-- ============ はじめの画面 ============ -->
+<section id="homeScreen" class="screen hidden">
+  <div class="wrap">
+    <h1>みえる字幕</h1>
+    <p class="lead">話した言葉が、その場で文字になります。</p>
+    <button class="big" id="goSpeaker">🎤 話す人<small>講師はこちら（マイクを使います）</small></button>
+    <button class="big sec" id="goSolo">📱 このスマホだけで字幕<small>近くの声をこの画面に文字で出します</small></button>
+    <p class="mini">受講生の方は、講師が見せるQRコードを読むだけで字幕が見られます。</p>
+  </div>
+</section>
+
+<!-- ============ 講師（話す人）の画面 ============ -->
+<section id="speakerScreen" class="screen hidden">
+  <div class="wrap">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      <span class="status"><span class="dot" id="spDot"></span><span id="spStatus">まだ止まっています</span></span>
+      <span class="status mini">👀 見ている人：<span id="viewerCount">0</span>人</span>
+    </div>
+
+    <button class="big" id="micBtn">▶ 字幕スタート<small>押したら、ふつうに話すだけ</small></button>
+
+    <div class="card">
+      <h2>いま字幕に出ている言葉</h2>
+      <div id="spPreview" style="font-size:24px;font-weight:700;min-height:2.6em">（ここに表示されます）</div>
+    </div>
+
+    <div class="card" style="text-align:center">
+      <h2>受講生にこのQRコードを見せてください</h2>
+      <div id="qr"></div>
+      <p class="url" id="shareUrl"></p>
+      <div class="row"><button class="btn" id="copyUrl">リンクをコピー</button></div>
+    </div>
+
+    <div class="card">
+      <h2>合図を送る（受講生のスマホが震えます）</h2>
+      <div class="row" style="margin-bottom:10px">
+        <button class="btn" data-sig="☕ 休憩です">☕ 休憩</button>
+        <button class="btn" data-sig="✍️ ワーク開始です">✍️ ワーク開始</button>
+      </div>
+      <div class="row">
+        <button class="btn" data-sig="🔔 再開します">🔔 再開</button>
+        <button class="btn" data-sig="🙋 質問はありますか？">🙋 質問ある？</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>受講生からのメッセージ</h2>
+      <div id="msgList" class="mini">まだありません。</div>
+      <label class="mini" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="readAloud" checked style="width:22px;height:22px"> 届いたら声で読み上げる</label>
+    </div>
+
+    <details class="card">
+      <summary style="font-weight:700;cursor:pointer">⚙️ 設定（大事な言葉・言い換え・保存）</summary>
+      <p class="mini">大事な言葉（受講生の画面で色付きになります）。読点「、」で区切ります。</p>
+      <textarea id="keywords"></textarea>
+      <p class="mini">言い換え（間違えやすい言葉を正しく直します）。1行に「まちがい=ただしい」。</p>
+      <textarea id="fixes"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary" id="saveSettings">設定を保存</button>
+        <button class="btn" id="dlSpeaker">今日の字幕を保存</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="clearAll">字幕を全部消す</button>
+        <button class="btn" id="newRoom">QRコードを作り直す</button>
+      </div>
+    </details>
+    <button class="btn" id="spHome" style="width:100%">← はじめの画面にもどる</button>
+  </div>
+</section>
+
+<!-- ============ 字幕を見る画面（受講生／ひとりで使う） ============ -->
+<section id="capScreen" class="screen hidden">
+  <div class="topbar">
+    <span class="status"><span class="dot" id="vDot"></span><span id="vStatus">つないでいます…</span></span>
+    <button class="btn" id="soloMic" style="min-height:48px" aria-label="マイク">▶ スタート</button>
+  </div>
+  <div id="caps" aria-live="polite"></div>
+  <div class="bottombar">
+    <button class="btn" id="smaller" aria-label="文字を小さく">字 小</button>
+    <button class="btn" id="bigger" aria-label="文字を大きく">字 大</button>
+    <button class="btn primary" id="talkBtn">💬 伝える</button>
+    <button class="btn" id="menuBtn">…</button>
+  </div>
+</section>
+
+<!-- 受講生：文字で伝えるシート -->
+<div id="talkSheet" class="sheet hidden">
+  <div class="wrapin">
+    <p style="margin:0 0 8px;font-weight:700;font-size:22px">講師に文字で伝える</p>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn" data-quick="質問があります">質問があります</button>
+      <button class="btn" data-quick="もう一度お願いします">もう一度</button>
+      <button class="btn" data-quick="わかりました">わかりました</button>
+    </div>
+    <input type="text" id="talkInput" placeholder="ここに文字を入力" enterkeyhint="send">
+    <div class="row" style="margin-top:10px">
+      <button class="btn" id="talkCancel">やめる</button>
+      <button class="btn primary" id="talkSend">送る</button>
+    </div>
+  </div>
+</div>
+
+<!-- 受講生：メニュー -->
+<div id="menuSheet" class="sheet hidden">
+  <div class="wrapin">
+    <p style="margin:0 0 8px;font-weight:700;font-size:22px">メニュー</p>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn" id="themeBtn">🌓 白黒を切りかえ</button>
+      <button class="btn" id="dlViewer">📄 字幕を保存</button>
+    </div>
+    <div class="row" style="margin-bottom:10px">
+      <input type="text" id="myName" placeholder="お名前（メッセージに付きます）">
+    </div>
+    <div class="row"><button class="btn primary" id="menuClose">とじる</button></div>
+  </div>
+</div>
+
+<div id="banner" class="hidden" role="alert"></div>
+<div id="incoming" class="hidden" role="alert"></div>
+
+<script>/*__PEERJS__*/</script>
+<script>/*__QRCODE__*/</script>
+<script>
+(function(){
+"use strict";
+var $ = function(id){ return document.getElementById(id); };
+var params = new URLSearchParams(location.search);
+var PREFIX = "mieru-jimaku-";
+var store = {
+  get:function(k,d){ try{ var v=localStorage.getItem("mj_"+k); return v===null?d:v; }catch(e){ return d; } },
+  set:function(k,v){ try{ localStorage.setItem("mj_"+k,v); }catch(e){} }
+};
+var DEFAULT_KEYWORDS = "観念、感情、思考、現実、目標、習慣、ワーク";
+var DEFAULT_FIXES = "看念=観念\n感念=観念";
+
+/* ---------- 共通：設定・文字整形 ---------- */
+var settings = { keywords:[], fixes:[] };
+function parseSettings(kwText, fixText){
+  var kws = kwText.split(/[、,，\n]/).map(function(s){return s.trim();}).filter(Boolean);
+  var fx = fixText.split("\n").map(function(l){ var i=l.indexOf("="); return i>0?[l.slice(0,i).trim(), l.slice(i+1).trim()]:null; }).filter(function(p){return p&&p[0];});
+  return { keywords:kws, fixes:fx };
+}
+function applyFixes(t, s){ (s||settings).fixes.forEach(function(p){ t = t.split(p[0]).join(p[1]); }); return t; }
+function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+function reEsc(s){ return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"); }
+function highlight(t){
+  var h = esc(t);
+  var kws = settings.keywords.slice().sort(function(a,b){return b.length-a.length;});
+  if(!kws.length) return h;
+  var re = new RegExp("("+kws.map(function(k){return reEsc(esc(k));}).join("|")+")","g");
+  return h.replace(re,"<mark>$1</mark>");
+}
+function nowTime(){ var d=new Date(); return ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2); }
+function download(name, text){
+  var blob = new Blob(["﻿"+text],{type:"text/plain;charset=utf-8"});
+  var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },1000);
+}
+function vibrate(p){ try{ if(navigator.vibrate) navigator.vibrate(p); }catch(e){} }
+function peerOptions(){
+  var o = { debug:0 };
+  var ps = params.get("ps"); // テスト用：自前サーバー
+  if(ps){ var u = ps.split(":"); o.host=u[0]; o.port=+(u[1]||443); o.path="/"; o.secure = location.protocol==="https:"; }
+  return o;
+}
+
+/* ---------- 共通：音声認識 ---------- */
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function Recognizer(onInterim, onFinal, onState){
+  this.on = false; var self=this, rec=null, restartTimer=null;
+  function make(){
+    rec = new SR(); rec.lang="ja-JP"; rec.continuous=true; rec.interimResults=true;
+    rec.onresult = function(ev){
+      var interim="";
+      for(var i=ev.resultIndex;i<ev.results.length;i++){
+        var r=ev.results[i];
+        if(r.isFinal){ var t=r[0].transcript.trim(); if(t) onFinal(t); } else interim += r[0].transcript;
+      }
+      onInterim(interim);
+    };
+    rec.onerror = function(e){
+      if(e.error==="not-allowed"||e.error==="service-not-allowed"){ self.on=false; onState("denied"); }
+    };
+    rec.onend = function(){
+      onInterim("");
+      if(self.on){ clearTimeout(restartTimer); restartTimer=setTimeout(function(){ try{ make(); rec.start(); }catch(e){} },250); }
+      else onState("off");
+    };
+  }
+  this.start = function(){ if(!SR){ onState("unsupported"); return; } self.on=true; make(); try{ rec.start(); onState("on"); }catch(e){ onState("off"); } };
+  this.stop = function(){ self.on=false; clearTimeout(restartTimer); try{ rec&&rec.stop(); }catch(e){} onState("off"); };
+}
+window.__mjTest = {}; // 動作確認用
+
+/* ---------- 画面切りかえ ---------- */
+function show(id){ ["homeScreen","speakerScreen","capScreen"].forEach(function(s){ $(s).classList.toggle("hidden", s!==id); }); window.scrollTo(0,0); }
+
+var theme = store.get("theme","");
+if(theme) document.documentElement.setAttribute("data-theme",theme);
+
+/* =====================================================
+   講師（話す人）
+   ===================================================== */
+function startSpeaker(){
+  show("speakerScreen");
+  var roomId = store.get("room","");
+  if(!roomId){ roomId = Math.random().toString(36).slice(2,8); store.set("room",roomId); }
+  $("keywords").value = store.get("kw",DEFAULT_KEYWORDS);
+  $("fixes").value = store.get("fx",DEFAULT_FIXES);
+  settings = parseSettings($("keywords").value,$("fixes").value);
+
+  var lines = []; try{ lines = JSON.parse(store.get("lines","[]")); }catch(e){ lines=[]; }
+  var interim = "", conns = [], peer = null;
+  var base = location.href.split("?")[0].split("#")[0];
+  var extra = params.get("ps") ? "&ps="+encodeURIComponent(params.get("ps")) : "";
+  var url = base + "?r=" + roomId + extra;
+  $("shareUrl").textContent = url;
+  try{
+    var qr = qrcode(0,"M"); qr.addData(url); qr.make();
+    $("qr").innerHTML = qr.createSvgTag({cellSize:6, margin:2, scalable:true});
+  }catch(e){ $("qr").textContent = "QRコードを作れませんでした。下のリンクを送ってください。"; }
+
+  function saveLines(){ store.set("lines", JSON.stringify(lines.slice(-2000))); }
+  function setStatus(text, cls){ $("spStatus").textContent=text; $("spDot").className="dot"+(cls?" "+cls:""); }
+  function broadcast(obj){ conns.forEach(function(c){ if(c.open){ try{ c.send(obj); }catch(e){} } }); }
+  function updateCount(){ conns = conns.filter(function(c){return c.open;}); $("viewerCount").textContent = conns.length; }
+  function preview(){
+    var last = lines.filter(function(l){return l.k==="cap";}).slice(-2).map(function(l){return highlight(l.t);});
+    if(interim) last.push('<span style="color:var(--interim)">'+esc(interim)+'</span>');
+    $("spPreview").innerHTML = last.length ? last.join("<br>") : "（ここに表示されます）";
+  }
+  function addLine(kind, text, who){
+    var l = {k:kind, t:text, at:nowTime()}; if(who) l.w = who;
+    lines.push(l); saveLines(); broadcast({type:"line", line:l}); preview();
+  }
+
+  function onFinal(t){ addLine("cap", applyFixes(t)); }
+  function onInterim(t){ interim = applyFixes(t); broadcast({type:"interim", t:interim}); preview(); }
+  var micOn=false;
+  function onState(s){
+    var b=$("micBtn");
+    if(s==="on"){ micOn=true; setStatus("字幕を出しています","on"); b.className="big stop"; b.innerHTML="■ 字幕ストップ<small>休憩中や終わったら押す</small>"; }
+    else{
+      micOn=false; b.className="big"; b.innerHTML="▶ 字幕スタート<small>押したら、ふつうに話すだけ</small>";
+      if(s==="denied") setStatus("マイクが許可されていません","bad");
+      else if(s==="unsupported") setStatus("このブラウザでは使えません（Chromeで開いてください）","bad");
+      else setStatus("止まっています","");
+    }
+  }
+  var recog = new Recognizer(onInterim,onFinal,onState);
+  $("micBtn").onclick = function(){ micOn ? recog.stop() : recog.start(); };
+  __mjTest.say = function(t){ onFinal(t); };
+  __mjTest.interim = function(t){ onInterim(t); };
+
+  document.querySelectorAll("[data-sig]").forEach(function(b){
+    b.onclick = function(){ var s=b.getAttribute("data-sig"); addLine("sig", s); broadcast({type:"signal", t:s}); b.textContent="✓ 送りました"; setTimeout(function(){ b.textContent=s; },1500); };
+  });
+
+  function showMsg(text, who){
+    var list=$("msgList"); if(list.textContent==="まだありません。") list.innerHTML="";
+    var p=document.createElement("p"); p.style.cssText="font-size:24px;font-weight:700;color:var(--fg);margin:0 0 8px";
+    p.textContent = "💬 "+(who?who+"：":"")+text; list.insertBefore(p, list.firstChild);
+    var inc=$("incoming"); inc.innerHTML=""; var w=document.createElement("div"); w.className="who"; w.textContent="受講生"+(who?"（"+who+"）":"")+"から"; var m=document.createElement("div"); m.textContent=text; inc.appendChild(w); inc.appendChild(m);
+    inc.classList.remove("hidden"); clearTimeout(showMsg.t); showMsg.t=setTimeout(function(){ inc.classList.add("hidden"); },8000);
+    inc.onclick=function(){ inc.classList.add("hidden"); };
+    if($("readAloud").checked && window.speechSynthesis){
+      try{ var u=new SpeechSynthesisUtterance((who?who+"さんから。":"受講生から。")+text); u.lang="ja-JP"; speechSynthesis.speak(u); }catch(e){}
+    }
+  }
+
+  function connectPeer(){
+    setStatus(micOn?"字幕を出しています":"準備しています…", micOn?"on":"");
+    peer = new Peer(PREFIX+roomId, peerOptions());
+    peer.on("open", function(){ if(!micOn) setStatus("準備OK。スタートを押してください",""); });
+    peer.on("connection", function(c){
+      c.on("open", function(){
+        conns.push(c); updateCount();
+        c.send({type:"hello", lines:lines.slice(-200), settings:{kw:$("keywords").value, fx:$("fixes").value}});
+      });
+      c.on("data", function(d){
+        if(d && d.type==="msg" && typeof d.t==="string"){
+          var t=d.t.slice(0,300), w=typeof d.w==="string"?d.w.slice(0,30):"";
+          showMsg(t,w); addLine("msg", t, w);
+        }
+      });
+      c.on("close", updateCount); c.on("error", updateCount);
+    });
+    peer.on("disconnected", function(){ setTimeout(function(){ try{ peer.reconnect(); }catch(e){} },1500); });
+    peer.on("error", function(e){
+      if(e.type==="unavailable-id"){ setStatus("この画面がもう1つ開いています。古い方を閉じてください","bad"); return; }
+      if(e.type==="network"||e.type==="server-error"||e.type==="socket-error"||e.type==="socket-closed"){
+        setStatus("ネットにつながっていません。自動で再接続します…","bad");
+        setTimeout(function(){ try{ peer.destroy(); }catch(_){} connectPeer(); },4000);
+      }
+    });
+  }
+  setInterval(updateCount, 3000);
+  if(window.Peer) connectPeer(); else setStatus("部品を読み込めませんでした","bad");
+
+  $("saveSettings").onclick = function(){
+    store.set("kw",$("keywords").value); store.set("fx",$("fixes").value);
+    settings = parseSettings($("keywords").value,$("fixes").value);
+    broadcast({type:"settings", settings:{kw:$("keywords").value, fx:$("fixes").value}}); preview();
+    this.textContent="✓ 保存しました"; var b=this; setTimeout(function(){ b.textContent="設定を保存"; },1500);
+  };
+  $("dlSpeaker").onclick = function(){ download("字幕_"+new Date().toISOString().slice(0,10)+".txt", toText(lines)); };
+  $("clearAll").onclick = function(){ if(confirm("今日の字幕を全部消しますか？")){ lines=[]; saveLines(); preview(); broadcast({type:"clear"}); } };
+  $("newRoom").onclick = function(){ if(confirm("QRコードを作り直すと、今つながっている人は読み直しが必要です。よろしいですか？")){ store.set("room",""); location.reload(); } };
+  $("copyUrl").onclick = function(){ try{ navigator.clipboard.writeText(url); this.textContent="✓ コピーしました"; }catch(e){} };
+  $("spHome").onclick = function(){ recog.stop(); location.href = base + (extra?"?"+extra.slice(1):""); };
+  try{ if(navigator.wakeLock){ var lk=function(){ navigator.wakeLock.request("screen").catch(function(){}); }; lk(); document.addEventListener("visibilitychange",function(){ if(!document.hidden) lk(); }); } }catch(e){}
+  preview();
+}
+function toText(lines){
+  return lines.map(function(l){
+    if(l.k==="sig") return "["+l.at+"] 【合図】"+l.t;
+    if(l.k==="msg") return "["+l.at+"] 【受講生"+(l.w?"・"+l.w:"")+"】"+l.t;
+    return "["+l.at+"] "+l.t;
+  }).join("\n");
+}
+
+/* =====================================================
+   字幕を見る（受講生 / ひとりで使う）
+   ===================================================== */
+function startViewer(roomId){
+  show("capScreen");
+  var solo = !roomId;
+  var lines = [], interim = "", conn = null, peer = null;
+  var size = +store.get("size","44"); applySize();
+  $("myName").value = store.get("name","");
+  $("myName").onchange = function(){ store.set("name", this.value.trim()); };
+  if(solo){
+    settings = parseSettings(store.get("kw",DEFAULT_KEYWORDS), store.get("fx",DEFAULT_FIXES));
+    $("talkBtn").classList.add("hidden");
+  } else {
+    $("soloMic").classList.add("hidden");
+  }
+
+  function applySize(){ document.documentElement.style.setProperty("--cap-size", size+"px"); store.set("size",String(size)); }
+  $("bigger").onclick = function(){ size=Math.min(96,size+6); applySize(); };
+  $("smaller").onclick = function(){ size=Math.max(22,size-6); applySize(); };
+  function setStatus(t,cls){ $("vStatus").textContent=t; $("vDot").className="dot"+(cls?" "+cls:""); }
+
+  var caps = $("caps"), stick = true;
+  caps.addEventListener("scroll", function(){ stick = caps.scrollHeight - caps.scrollTop - caps.clientHeight < 80; });
+  function render(){
+    var html = "";
+    if(!lines.length && !interim){
+      html = '<p class="note">'+(solo ? "上の「▶ スタート」を押すと、近くの声が文字になります。" : "講師が話し始めると、ここに文字が出ます。")+'</p>';
+    }
+    var n = lines.length;
+    lines.slice(-300).forEach(function(l, i){
+      var idx = n - Math.min(n,300) + i, isOld = idx < n-3;
+      if(l.k==="sig") html += '<p class="msg">'+esc(l.t)+'</p>';
+      else if(l.k==="msg") html += '<p class="msg">💬 '+(l.w?esc(l.w)+"：":"")+esc(l.t)+'</p>';
+      else html += '<p'+(isOld?' class="old"':'')+'>'+highlight(l.t)+'</p>';
+    });
+    if(interim) html += '<p class="interim">'+esc(interim)+'</p>';
+    caps.innerHTML = html;
+    if(stick) caps.scrollTop = caps.scrollHeight;
+  }
+  render();
+
+  function showBanner(t){
+    var b=$("banner"); b.innerHTML=""; b.appendChild(document.createTextNode(t));
+    var s=document.createElement("small"); s.textContent="（画面にふれると閉じます）"; b.appendChild(s);
+    b.classList.remove("hidden"); vibrate([300,150,300,150,300]);
+    b.onclick=function(){ b.classList.add("hidden"); };
+    clearTimeout(showBanner.t); showBanner.t=setTimeout(function(){ b.classList.add("hidden"); },10000);
+  }
+
+  // ---- ひとりで使うモード ----
+  if(solo){
+    var micOn=false;
+    var recog = new Recognizer(function(t){ interim=applyFixes(t); render(); }, function(t){ lines.push({k:"cap",t:applyFixes(t),at:nowTime()}); render(); }, function(s){
+      var b=$("soloMic");
+      if(s==="on"){ micOn=true; b.textContent="■ ストップ"; setStatus("聞いています","on"); }
+      else{ micOn=false; b.textContent="▶ スタート";
+        setStatus(s==="denied"?"マイクを許可してください":s==="unsupported"?"このブラウザでは使えません":"止まっています", s==="off"?"":"bad"); }
+    });
+    setStatus("止まっています","");
+    $("soloMic").onclick = function(){ micOn?recog.stop():recog.start(); };
+    __mjTest.say = function(t){ lines.push({k:"cap",t:t,at:nowTime()}); render(); };
+  }
+
+  // ---- 講師につなぐモード ----
+  var retry = 0, lastData = Date.now();
+  function connect(){
+    setStatus("つないでいます…","");
+    if(!window.Peer){ setStatus("部品を読み込めませんでした。ページを開き直してください","bad"); return; }
+    if(!peer || peer.destroyed){
+      peer = new Peer(peerOptions());
+      peer.on("open", openConn);
+      peer.on("disconnected", function(){ setTimeout(function(){ try{ peer.reconnect(); }catch(e){} },1500); });
+      peer.on("error", function(e){
+        if(e.type==="peer-unavailable") setStatus("講師の画面がまだ開いていません。待っています…","bad");
+        else setStatus("つながりにくいです。自動でつなぎ直します…","bad");
+        scheduleRetry();
+      });
+    } else if(peer.open) openConn();
+  }
+  function openConn(){
+    try{ if(conn) conn.close(); }catch(e){}
+    conn = peer.connect(PREFIX+roomId, {reliable:true});
+    conn.on("open", function(){ retry=0; setStatus("つながりました","on"); vibrate(80); });
+    conn.on("data", function(d){
+      lastData = Date.now();
+      if(!d || typeof d!=="object") return;
+      if(d.type==="hello"){ if(Array.isArray(d.lines)) lines = d.lines.filter(okLine); if(d.settings) settings=parseSettings(String(d.settings.kw||""),String(d.settings.fx||"")); interim=""; render(); }
+      else if(d.type==="line" && okLine(d.line)){ lines.push(d.line); interim=""; render(); }
+      else if(d.type==="interim" && typeof d.t==="string"){ interim=d.t; render(); }
+      else if(d.type==="signal" && typeof d.t==="string"){ showBanner(d.t); }
+      else if(d.type==="settings" && d.settings){ settings=parseSettings(String(d.settings.kw||""),String(d.settings.fx||"")); render(); }
+      else if(d.type==="clear"){ lines=[]; interim=""; render(); }
+    });
+    conn.on("close", function(){ setStatus("切れました。つなぎ直しています…","bad"); scheduleRetry(); });
+    conn.on("error", function(){ scheduleRetry(); });
+  }
+  function okLine(l){ return l && typeof l.t==="string" && (l.k==="cap"||l.k==="sig"||l.k==="msg"); }
+  var retryTimer=null;
+  function scheduleRetry(){
+    clearTimeout(retryTimer);
+    retry++; retryTimer = setTimeout(connect, Math.min(10000, 1500*retry));
+  }
+  if(!solo){
+    connect();
+    document.addEventListener("visibilitychange", function(){ if(!document.hidden && (!conn || !conn.open)) connect(); });
+  }
+
+  // ---- 文字で伝える ----
+  function openSheet(id){ $(id).classList.remove("hidden"); }
+  function closeSheet(id){ $(id).classList.add("hidden"); }
+  function send(t){
+    t=(t||"").trim(); if(!t) return;
+    if(conn && conn.open){
+      conn.send({type:"msg", t:t, w:store.get("name","")});
+      closeSheet("talkSheet"); $("talkInput").value="";
+      showBanner("✓ 送りました");
+      setTimeout(function(){ $("banner").classList.add("hidden"); },1500);
+    } else { alertBox("まだつながっていません。少し待ってからもう一度送ってください。"); }
+  }
+  function alertBox(t){ setStatus(t,"bad"); }
+  $("talkBtn").onclick = function(){ openSheet("talkSheet"); setTimeout(function(){ $("talkInput").focus(); },50); };
+  $("talkCancel").onclick = function(){ closeSheet("talkSheet"); };
+  $("talkSend").onclick = function(){ send($("talkInput").value); };
+  $("talkInput").addEventListener("keydown", function(e){ if(e.key==="Enter" && !e.isComposing){ e.preventDefault(); send(this.value); } });
+  document.querySelectorAll("[data-quick]").forEach(function(b){ b.onclick=function(){ send(b.getAttribute("data-quick")); }; });
+
+  $("menuBtn").onclick = function(){ openSheet("menuSheet"); };
+  $("menuClose").onclick = function(){ closeSheet("menuSheet"); };
+  $("themeBtn").onclick = function(){
+    var cur = document.documentElement.getAttribute("data-theme") || (matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+    var next = cur==="dark"?"light":"dark"; document.documentElement.setAttribute("data-theme",next); store.set("theme",next);
+  };
+  $("dlViewer").onclick = function(){ download("字幕_"+new Date().toISOString().slice(0,10)+".txt", toText(lines)); };
+
+  // 画面が消えないようにする
+  try{ if(navigator.wakeLock){ var lock=function(){ navigator.wakeLock.request("screen").catch(function(){}); }; lock(); document.addEventListener("visibilitychange",function(){ if(!document.hidden) lock(); }); } }catch(e){}
+}
+
+/* ---------- 入口 ---------- */
+var r = params.get("r");
+if(r && /^[a-z0-9]{3,20}$/.test(r)) startViewer(r);
+else {
+  show("homeScreen");
+  $("goSpeaker").onclick = startSpeaker;
+  $("goSolo").onclick = function(){ startViewer(null); };
+  if(params.get("role")==="speaker") startSpeaker();
+}
+})();
+</script>
+</body>
+</html>
